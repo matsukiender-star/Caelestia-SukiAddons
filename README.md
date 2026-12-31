@@ -83,6 +83,11 @@ listas de Ajustes. Es un parche aparte, por si solo quieres esto.
 
 <br clear="right">
 
+### El botón «Nuevo chat» completo
+
+En español, los botones de abajo del historial no cabían y «Nuevo chat» quedaba cortado por el borde. Ahora se reparten
+el espacio. También es un parche aparte.
+
 ## Instalar
 
 ### 1. Revisa que tengas lo necesario
@@ -112,6 +117,7 @@ cd Caelestia-SukiAddons
 ./instalar.sh                      # todo
 ./instalar.sh asistente-ia         # solo los agentes
 ./instalar.sh desvanecido-listas   # solo el desvanecido, no compila nada
+./instalar.sh boton-nuevo-chat     # solo el botón, no compila nada
 ```
 
 Los agentes compilan una librería de Caelestia y tardan más o menos un minuto. Al final Caelestia se reinicia sola.

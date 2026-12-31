@@ -48,6 +48,12 @@ grep -q VerticalFadeListView "$SHELL_DIR/modules/sidebar/ai/HistoryPane.qml" || 
 [[ ! -e "$SHELL_DIR/modules/sidebar/ai/cliagents.js" && "$(calls ninja)" == 0 ]] || die "el desvanecido tocó de más"
 ok "el desvanecido se aplica solo y sin compilar"
 
+run --quitar
+run boton-nuevo-chat
+grep -q clearWidth "$SHELL_DIR/modules/sidebar/ai/HistoryPane.qml" || die "botón no aplicado"
+[[ "$(calls ninja)" == 0 ]] || die "el botón compiló"
+ok "el botón se aplica solo y sin compilar"
+
 run
 [[ -f "$SHELL_DIR/modules/sidebar/ai/cliagents.js" && "$(calls ninja)" == 1 ]] || die "asistente no aplicado"
 grep -q enableAntigravityCli "$LIB" || die "librería sin las opciones"
@@ -60,6 +66,7 @@ run
 ok "volver a aplicar no cambia nada"
 
 run --quitar desvanecido-listas
+grep -q clearWidth "$SHELL_DIR/modules/sidebar/ai/HistoryPane.qml" || die "quitó también el botón"
 [[ -f "$SHELL_DIR/modules/sidebar/ai/cliagents.js" ]] || die "quitó también el asistente"
 run --quitar
 [[ "$(snapshot)" == "$original" ]] || die "no quedó como el original"

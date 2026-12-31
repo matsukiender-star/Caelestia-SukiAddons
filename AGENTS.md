@@ -15,7 +15,8 @@ Para el agente de IA que vaya a instalar, actualizar o modificar este repositori
 
 1. En un clon de `caelestia-kde`, crea una rama desde la versión nueva.
 2. Aplica el parche con `git apply --3way parches/<nombre>.patch` y resuelve los conflictos.
-3. Genera el parche con `git diff <versión> -- shell`, solo con sus archivos. Los dos parches no comparten ninguno.
+3. Genera el parche con `git diff <versión> -- shell`, solo con sus archivos. `boton-nuevo-chat` y `desvanecido-listas`
+   comparten `HistoryPane.qml` en partes distintas: cada uno lleva solo la suya y se aplica sin el otro.
 4. Corre `pruebas/probar.sh <clon> <versión>`.
 5. Pruébalo en el panel: contesta, recuerda la conversación y en Read-only no puede escribir.
 6. Actualiza la versión en `README.md` y el commit en `PROVENANCE.md`.
