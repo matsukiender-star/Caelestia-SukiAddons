@@ -9,4 +9,4 @@
 
 - Proyecto original: https://github.com/caelestia-kde/caelestia, GPL-3.0, de sus autores.
 - Lo propio es de Matsuki Ender (Suki), con ayuda de asistentes de IA.
-- Los parches salen de la rama de trabajo `codex-suki`, commit `cf87a0c6`, sin sus pruebas.
+- Los parches salen de la rama de trabajo `codex-suki`, commit `dca38697`, sin sus pruebas.

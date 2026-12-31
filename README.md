@@ -27,12 +27,12 @@ API. Son parches: se ponen y se quitan con un comando.
 Cambias de agente desde el menú de arriba. Cada uno trae su propia lista de modelos, recuerda la conversación y muestra
 las herramientas que va usando.
 
-| Agente | Comando | Estado |
-| --- | --- | --- |
-| Claude Code | `claude` | Ya venía en Caelestia |
-| opencode | `opencode` | Probado |
-| Antigravity | `agy` | Probado |
-| Codex | `codex` | Incluido, **sin probar** |
+| Agente | Comando |
+| --- | --- |
+| Claude Code (ya venía en Caelestia) | `claude` |
+| opencode | `opencode` |
+| Antigravity | `agy` |
+| Codex | `codex` |
 
 <br clear="right">
 
@@ -151,7 +151,7 @@ Instala el que quieras e inicia sesión una vez en la terminal. Caelestia usa es
 
 - **opencode** hace todo lo que tu configuración no prohíba. Nadie revisa los comandos antes.
 - **Antigravity** corre con `--dangerously-skip-permissions`: edita y ejecuta sin preguntarte.
-- **Codex** se queda dentro de la carpeta elegida, según su propio modo `workspace-write`. No lo hemos probado.
+- **Codex** se queda dentro de la carpeta elegida: usa su propio modo `workspace-write`.
 - Lo que escribes se manda al proveedor que tenga configurado cada agente.
 
 ## Actualizar
@@ -210,7 +210,7 @@ agente, y es él quien bloquea la escritura, los comandos y los MCP.
 | --- | --- |
 | `parches/` | Los dos parches |
 | `instalar.sh` | Pone y quita los parches |
-| `complementos/cli-agents/` | opencode y Antigravity como plugin. **Todavía no sirve:** falta que Caelestia acepte agentes desde plugins |
+| `complementos/cli-agents/` | opencode y Antigravity como plugin. Requiere el cambio propuesto en [caelestia#1731](https://github.com/caelestia-kde/caelestia/pull/1731) |
 | `pruebas/` | Prueba del instalador en carpetas temporales |
 | [AGENTS.md](AGENTS.md) | Instrucciones para agentes de IA que instalen o modifiquen esto |
 

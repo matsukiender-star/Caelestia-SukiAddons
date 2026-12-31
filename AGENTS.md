@@ -27,5 +27,5 @@ Para el agente de IA que vaya a instalar, actualizar o modificar este repositori
 - Código y comentarios en inglés; documentación y mensajes en español.
 - Los comandos van como arreglo, nunca como texto concatenado.
 - Un agente nuevo empieza en solo lectura, con reglas que aplique su propio programa.
-- No digas que algo funciona si no lo probaste. Codex sigue sin probarse.
+- No digas que algo funciona si no lo probaste.
 - Sin rutas personales, correos, llaves ni capturas con datos privados.
