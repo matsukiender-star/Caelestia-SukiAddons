@@ -1,0 +1,1458 @@
+diff --git a/shell/modules/nexus/PageRowIndex.qml b/shell/modules/nexus/PageRowIndex.qml
+index aaaac860..b5acc8a4 100644
+--- a/shell/modules/nexus/PageRowIndex.qml
++++ b/shell/modules/nexus/PageRowIndex.qml
+@@ -182,6 +182,27 @@ QtObject {
+             pageIdx: 4,
+             subPage: "ai"
+         },
++        {
++            label: qsTr("opencode CLI"),
++            description: qsTr("Uses the opencode CLI and its login; read-only unless the chat's mode says otherwise"),
++            section: qsTr("AI Assistant"),
++            pageIdx: 4,
++            subPage: "ai"
++        },
++        {
++            label: qsTr("Antigravity CLI"),
++            description: qsTr("Uses the agy CLI and its login; read-only unless the chat's mode says otherwise"),
++            section: qsTr("AI Assistant"),
++            pageIdx: 4,
++            subPage: "ai"
++        },
++        {
++            label: qsTr("Codex CLI"),
++            description: qsTr("Uses the codex CLI, its login and its model; read-only unless the chat's mode says otherwise"),
++            section: qsTr("AI Assistant"),
++            pageIdx: 4,
++            subPage: "ai"
++        },
+         {
+             label: qsTr("Log in to selected account"),
+             section: qsTr("AI Assistant"),
+diff --git a/shell/modules/nexus/pages/AiSettingsPage.qml b/shell/modules/nexus/pages/AiSettingsPage.qml
+index a1cf3f4e..72b59d33 100644
+--- a/shell/modules/nexus/pages/AiSettingsPage.qml
++++ b/shell/modules/nexus/pages/AiSettingsPage.qml
+@@ -631,6 +631,30 @@ exit $status`]
+                 checked: GlobalConfig.ai.enableCheaperInference
+                 onToggled: GlobalConfig.ai.enableCheaperInference = checked
+             }
++
++            ToggleRow {
++                text: qsTr("opencode CLI")
++                subtext: qsTr("Uses the opencode CLI and its login; read-only unless the chat's mode says otherwise")
++                reset: ({ node: GlobalConfig.ai, setting: "enableOpencodeCli" })
++                checked: GlobalConfig.ai.enableOpencodeCli
++                onToggled: GlobalConfig.ai.enableOpencodeCli = checked
++            }
++
++            ToggleRow {
++                text: qsTr("Antigravity CLI")
++                subtext: qsTr("Uses the agy CLI and its login; read-only unless the chat's mode says otherwise")
++                reset: ({ node: GlobalConfig.ai, setting: "enableAntigravityCli" })
++                checked: GlobalConfig.ai.enableAntigravityCli
++                onToggled: GlobalConfig.ai.enableAntigravityCli = checked
++            }
++
++            ToggleRow {
++                text: qsTr("Codex CLI")
++                subtext: qsTr("Uses the codex CLI, its login and its model; read-only unless the chat's mode says otherwise")
++                reset: ({ node: GlobalConfig.ai, setting: "enableCodexCli" })
++                checked: GlobalConfig.ai.enableCodexCli
++                onToggled: GlobalConfig.ai.enableCodexCli = checked
++            }
+         }
+ 
+         SettingsSection {
+diff --git a/shell/modules/sidebar/AiAssistant.qml b/shell/modules/sidebar/AiAssistant.qml
+index 474f3b23..93ff77cc 100644
+--- a/shell/modules/sidebar/AiAssistant.qml
++++ b/shell/modules/sidebar/AiAssistant.qml
+@@ -19,6 +19,7 @@ import qs.utils
+ import "ai"
+ import "ai/attachments.js" as AttachmentPaths
+ import "ai/claudecode.js" as ClaudeCode
++import "ai/cliagents.js" as CliAgents
+ 
+ Item {
+     id: root
+@@ -48,11 +49,13 @@ Item {
+             fetchOpenaiCompatModels(provider);
+         else if (isClaude)
+             fetchClaudeModels();
++        fetchCliModels();
+     }
+ 
+     onVisibleChanged: {
+         if (visible) {
+             refreshAllModels();
++            usageRing.refresh();
+             if (savedContentY >= 0) {
+                 Qt.callLater(function() { listView.contentY = savedContentY; });
+             }
+@@ -67,6 +70,7 @@ Item {
+         fetchOllamaModels();
+         fetchClaudeCodeModels();
+         fetchClaudeModels();
++        fetchCliModels();
+         const compat = root.openaiCompatProviders;
+         for (var i = 0; i < compat.length; i++) {
+             if (providerList.indexOf(compat[i]) !== -1)
+@@ -183,6 +187,67 @@ Item {
+ 
+     readonly property bool isClaudeCode: provider === "claude-code"
+ 
++    // Another command-line agent; its runs share Claude Code's machinery.
++    readonly property bool isCliAgent: CliAgents.isAgent(provider)
++
++    readonly property bool usesCli: isClaudeCode || isCliAgent
++
++    // What each CLI offers, by provider: [{ id, label }].
++    property var cliModels: ({})
++
++    // The models picked here, by provider, or "provider:role" for the two of
++    // Antigravity's Orchestrator.
++    readonly property var cliChoices: {
++        try {
++            return JSON.parse(GlobalConfig.ai.cliAgentModelsJson) || {};
++        } catch (e) {
++            return {};
++        }
++    }
++
++    readonly property string cliModel: cliChoices[provider] || "default"
++
++    readonly property bool usesOrchestrator: provider === "antigravity-cli" && /orchestrator/i.test(modelLabel(cliModel))
++
++    function setCliChoice(key, id) {
++        GlobalConfig.ai.cliAgentModelsJson = JSON.stringify(Object.assign({}, cliChoices, { [key]: id }));
++    }
++
++    function orchestratorModel(role) {
++        return cliChoices[provider + ":" + role] || CliAgents.savedRoleModel(cliModels[provider] || [], role);
++    }
++
++    // Both roles or none: the CLI resets the one that is missing.
++    function orchestratorPair() {
++        const planner = orchestratorModel("planner");
++        const executor = orchestratorModel("executor");
++        return usesOrchestrator && planner && executor ? { planner, executor } : undefined;
++    }
++
++    // Asked once per provider: starting these CLIs is slow, and two opencode
++    // servers starting together can block the one that answers the chat.
++    function fetchCliModels() {
++        if (!CliAgents.isAgent(provider) || cliModels[provider])
++            return;
++        cliModels = Object.assign({}, cliModels, { [provider]: CliAgents.parseModels("") });
++        cliModelsProcess.createObject(root, {
++            "agent": provider,
++            "command": CliAgents.modelsCommand(provider)
++        }).running = true;
++    }
++
++    function applyCliModels(agent, text) {
++        const models = CliAgents.parseModels(text);
++        // Without a list, the next opening of the panel asks again.
++        cliModels = Object.assign({}, cliModels, { [agent]: models.length > 1 ? models : undefined });
++    }
++
++    function modelLabel(id) {
++        if (!isCliAgent)
++            return id;
++        return (cliModels[provider] || []).find(m => m.id === id)?.label ?? id;
++    }
++
+     property var claudeCodeRuns: ({})
+ 
+     readonly property var currentClaudeCodeProc: claudeCodeRuns[currentChatId] ?? null
+@@ -201,7 +266,26 @@ Item {
+         return GlobalConfig.ai.claudeCodeSkipPermissions ? "bypassPermissions" : "default";
+     }
+ 
++    // The other CLIs' modes in this chat, by provider.
++    readonly property var cliModes: chatStore.currentProp("cliModes") || ({})
++
++    readonly property var permissionModes: isCliAgent ? CliAgents.agents[provider].modes : claudeCodePermissionModes
++
++    readonly property string permissionMode: isCliAgent ? cliModes[provider] || "default" : ClaudeCode.effectivePermissionMode(claudeCodePermissionMode, GlobalConfig.ai.claudeCodeSkipPermissions)
++
++    // What the Auto button turns on.
++    readonly property string autoMode: isCliAgent ? CliAgents.agents[provider].autoMode : "auto"
++
++    function setPermissionMode(mode) {
++        if (isCliAgent)
++            chatStore.setChatProps(currentChatId, { "cliModes": Object.assign({}, cliModes, { [provider]: mode }) });
++        else
++            setClaudeCodePermissionMode(mode);
++    }
++
+     function permissionModeLabel(mode) {
++        if (mode === "default" && isCliAgent)
++            return qsTr("Read-only");
+         switch (mode) {
+         case "bypassPermissions": return qsTr("Bypass");
+         case "acceptEdits": return qsTr("Accept edits");
+@@ -218,7 +302,7 @@ Item {
+             return;
+         // The old session lives under the previous directory's project, so --resume
+         // would fail; the next send seeds a fresh session with the transcript instead.
+-        chatStore.setChatProps(currentChatId, { "claudeCodeCwd": dir, "claudeCodeSessionId": "" });
++        chatStore.setChatProps(currentChatId, { "claudeCodeCwd": dir, "claudeCodeSessionId": "", "cliSession": null, "contextUsage": null });
+     }
+ 
+     function setClaudeCodePermissionMode(mode) {
+@@ -290,14 +374,14 @@ Item {
+     Timer {
+         interval: 1000
+         repeat: true
+-        running: root.isClaudeCode && root.isTyping && root.claudeCodeStartedAt > 0
++        running: root.usesCli && root.isTyping && root.claudeCodeStartedAt > 0
+         onTriggered: root.claudeCodeElapsed = Math.floor((Date.now() - root.claudeCodeStartedAt) / 1000)
+     }
+ 
+     Timer {
+         interval: 4000
+         repeat: true
+-        running: root.isClaudeCode && root.isTyping && !root.claudeCodeToolRunning
++        running: root.usesCli && root.isTyping && !root.claudeCodeToolRunning
+         onTriggered: root.currentActionText = root.randomThinkingVerb()
+     }
+ 
+@@ -590,6 +674,8 @@ Item {
+     function activeModel() {
+         if (isClaudeCode)
+             return GlobalConfig.ai.defaultClaudeCodeModel || "default";
++        if (isCliAgent)
++            return cliModel;
+         if (isClaude)
+             return GlobalConfig.ai.defaultClaudeModel || root.claudeModelsList[0] || "";
+         if (isOpenaiCompat)
+@@ -632,6 +718,12 @@ Item {
+             l.push("opencode-go");
+         if (GlobalConfig.ai.enableCheaperInference)
+             l.push("cheaperinference");
++        if (GlobalConfig.ai.enableOpencodeCli)
++            l.push("opencode-cli");
++        if (GlobalConfig.ai.enableAntigravityCli)
++            l.push("antigravity-cli");
++        if (GlobalConfig.ai.enableCodexCli)
++            l.push("codex-cli");
+         if (l.length === 0)
+             l.push("ollama");
+         return l;
+@@ -654,6 +746,8 @@ Item {
+             return "opencode Go";
+         if (p === "cheaperinference")
+             return "Cheaper Inference";
++        if (CliAgents.isAgent(p))
++            return CliAgents.agents[p].name;
+         return "Ollama";
+     }
+ 
+@@ -933,6 +1027,29 @@ Item {
+                 claudeCodeRuns[chatIds[i]].stop();
+     }
+ 
++    function sendCliAgent(promptText) {
++        claudeCodeElapsed = 0;
++        currentActionText = randomThinkingVerb();
++        const reply = startReply();
++        const chat = chatStore.session(reply.chatId);
++
++        // Another provider's session cannot be resumed; seed a fresh one with the transcript.
++        const saved = chat.cliSession;
++        const sid = saved && saved.provider === provider ? saved.id : "";
++        const prompt = sid === "" ? ClaudeCode.transcript(chat.messages) || promptText : promptText;
++
++        launchCli({
++            "chatId": reply.chatId,
++            "msgId": reply.msgId,
++            "agent": provider,
++            "workingDirectory": claudeCodeCwd(),
++            "command": CliAgents.replyCommand(provider, prompt, sid, cliModel, {
++                "mode": permissionMode,
++                "orchestrator": orchestratorPair()
++            })
++        });
++    }
++
+     function setClaudeCodeRun(chatId, proc) {
+         var runs = Object.assign({}, claudeCodeRuns);
+         if (proc)
+@@ -978,11 +1095,14 @@ Item {
+         var configDir = activeClaudeConfigDir();
+         if (configDir !== "")
+             props.environment = { "CLAUDE_CONFIG_DIR": configDir };
++        launchCli(props);
++    }
+ 
++    function launchCli(props) {
+         var proc = claudeCodeSessionComponent.createObject(root, props);
+         if (!proc) {
+-            chatStore.update(reply.chatId, reply.msgId, {
+-                "text": "⚠️ Failed to launch Claude Code: " + claudeCodeSessionComponent.errorString(),
++            chatStore.update(props.chatId, props.msgId, {
++                "text": "⚠️ Failed to launch " + providerLabel(props.agent || "claude-code") + ": " + claudeCodeSessionComponent.errorString(),
+                 "isFinished": true
+             });
+             isTyping = false;
+@@ -991,7 +1111,7 @@ Item {
+             return;
+         }
+         proc.startedAt = Date.now();
+-        setClaudeCodeRun(reply.chatId, proc);
++        setClaudeCodeRun(props.chatId, proc);
+         proc.running = true;
+     }
+ 
+@@ -1048,7 +1168,13 @@ Item {
+         var text = reply.text;
+         if (text === "" && reply.tools.length === 0)
+             text = proc.stopped ? qsTr("(stopped)") : "(no output)";
+-        setClaudeCodeSession(proc.chatId, reply.sessionId);
++        if (proc.agent === "")
++            setClaudeCodeSession(proc.chatId, reply.sessionId);
++        else if (reply.sessionId)
++            chatStore.setChatProps(proc.chatId, { "cliSession": { "provider": proc.agent, "id": reply.sessionId } });
++        if (reply.context)
++            chatStore.setChatProps(proc.chatId, { "contextUsage": Object.assign({ "provider": proc.agent || "claude-code" }, reply.context) });
++        usageRing.refresh();
+         chatStore.update(proc.chatId, proc.msgId, {
+             "text": text,
+             "toolsJson": reply.tools.length > 0 ? JSON.stringify(reply.tools) : "",
+@@ -1314,7 +1440,8 @@ Item {
+         leaveChat();
+         chatStore.newChat({
+             "claudeCodeCwd": claudeCodeChatCwd,
+-            "claudeCodePermissionMode": claudeCodePermissionMode
++            "claudeCodePermissionMode": claudeCodePermissionMode,
++            "cliModes": cliModes
+         });
+         enterChat();
+         attachments.take();
+@@ -1403,6 +1530,12 @@ Item {
+             return;
+         }
+ 
++        // Asking these for a title would cost a whole agent run.
++        if (root.isCliAgent) {
++            root.applyGeneratedTitle(chatId, firstMessage);
++            return;
++        }
++
+         var safeMsg = firstMessage.substring(0, 200);
+         var titleSystem = "You are a title generator. Output ONLY a 2-4 word title representing the user's message. NO quotes, NO explanation.";
+         var xhr = new XMLHttpRequest();
+@@ -1566,6 +1699,11 @@ Item {
+             return;
+         }
+ 
++        if (root.isCliAgent) {
++            root.sendCliAgent(promptText);
++            return;
++        }
++
+         var xhr = new XMLHttpRequest();
+         root.currentRequest = xhr;
+ 
+@@ -2101,12 +2239,22 @@ Item {
+                  verticalPadding: 4
+                  Layout.preferredWidth: implicitWidth
+ 
+-                 active: menuItems.find(m => m.modelData === root.activeModel()) ?? menuItems[0] ?? null
++                 // Picking an item assigns active, so its onClicked restores the binding. Bound
++                 // from here: a binding made in the item would die with it.
++                 readonly property MenuItem chosen: menuItems.find(m => m.modelData === root.activeModel()) ?? menuItems[0] ?? null
++
++                 function followChosen(): void {
++                     active = Qt.binding(() => chosen);
++                 }
++
++                 active: chosen
+                  menu.onItemSelected: item => {
+                      if (root.isClaudeCode) {
+                          GlobalConfig.ai.defaultClaudeCodeModel = item.modelData;
+                          GlobalConfig.ai.claudeCodeEffort = "default";
+-                     } else if (root.isClaude)
++                     } else if (root.isCliAgent)
++                         root.setCliChoice(root.provider, item.modelData);
++                     else if (root.isClaude)
+                          GlobalConfig.ai.defaultClaudeModel = item.modelData;
+                      else if (root.isOpenaiCompat)
+                          GlobalConfig.ai[root.defaultModelField(root.provider)] = item.modelData;
+@@ -2126,6 +2274,8 @@ Item {
+                      model: {
+                          if (root.isClaudeCode)
+                              return root.claudeCodeModelsList;
++                         if (root.isCliAgent)
++                             return Array.from(new Set((root.cliModels[root.provider] || CliAgents.parseModels("")).map(m => m.id).filter(id => !id.startsWith("default:")).concat(root.cliModel)));
+                          if (root.isClaude)
+                              return root.claudeModelsList;
+                          if (root.isOpenaiCompat)
+@@ -2136,7 +2286,43 @@ Item {
+                      delegate: MenuItem {
+                          required property string modelData
+ 
+-                         text: modelData
++                         text: root.modelLabel(modelData)
++                         onClicked: modelSelector.followChosen()
++                     }
++                 }
++             }
++
++             Repeater {
++                 model: root.usesOrchestrator ? ["planner", "executor"] : []
++
++                 SplitButton {
++                     id: roleSelector
++
++                     required property string modelData
++
++                     type: SplitButton.Tonal
++                     verticalPadding: 4
++
++                     active: menuItems.find(m => m.modelData === root.orchestratorModel(modelData)) ?? null
++                     menu.onItemSelected: item => root.setCliChoice(root.provider + ":" + modelData, item.modelData)
++
++                     menuItems: roleVariants.instances
++
++                     fallbackIcon: modelData === "planner" ? "architecture" : "construction"
++                     fallbackText: modelData === "planner" ? qsTr("Planner") : qsTr("Executor")
++                     stateLayer.disabled: true
++
++                     Variants {
++                         id: roleVariants
++
++                         model: CliAgents.roleModels(root.cliModels[root.provider] || [], roleSelector.modelData).map(m => m.id)
++
++                         delegate: MenuItem {
++                             required property string modelData
++
++                             icon: roleSelector.fallbackIcon
++                             text: root.modelLabel(modelData)
++                         }
+                      }
+                  }
+              }
+@@ -2208,10 +2394,16 @@ Item {
+ 
+                  type: SplitButton.Tonal
+                  verticalPadding: 4
+-                 visible: root.isClaudeCode
++                 visible: root.usesCli
++
++                 readonly property MenuItem chosen: menuItems.find(m => m.modelData === root.permissionMode) ?? menuItems[0] ?? null
+ 
+-                 active: menuItems.find(m => m.modelData === ClaudeCode.effectivePermissionMode(root.claudeCodePermissionMode, GlobalConfig.ai.claudeCodeSkipPermissions)) ?? menuItems[0] ?? null
+-                 menu.onItemSelected: item => root.setClaudeCodePermissionMode(item.modelData)
++                 function followChosen(): void {
++                     active = Qt.binding(() => chosen);
++                 }
++
++                 active: chosen
++                 menu.onItemSelected: item => root.setPermissionMode(item.modelData)
+ 
+                  menuItems: permissionVariants.instances
+ 
+@@ -2222,20 +2414,33 @@ Item {
+                  Variants {
+                      id: permissionVariants
+ 
+-                     model: root.claudeCodePermissionModes
++                     model: root.permissionModes
+ 
+                      delegate: MenuItem {
+                          required property string modelData
+ 
+                          text: root.permissionModeLabel(modelData)
++                         onClicked: permissionSelector.followChosen()
+                      }
+                  }
+              }
+ 
++             IconTextButton {
++                 visible: root.usesCli
++                 implicitHeight: providerSelector.height
++                 type: IconTextButton.Tonal
++                 isToggle: true
++                 checked: root.permissionMode === root.autoMode
++                 icon: "bolt"
++                 text: qsTr("Auto")
++                 accessibleName: qsTr("Auto mode: edit files and run commands without asking")
++                 onClicked: root.setPermissionMode(root.permissionMode === root.autoMode ? "default" : root.autoMode)
++             }
++
+              StyledRect {
+                  id: cwdButton
+ 
+-                 visible: root.isClaudeCode
++                 visible: root.usesCli
+                  implicitWidth: Math.min(cwdRow.implicitWidth + Tokens.padding.medium * 2, 220)
+                  implicitHeight: permissionSelector.height
+                  radius: Tokens.rounding.full
+@@ -2274,7 +2479,7 @@ Item {
+                      id: cwdDialog
+ 
+                      selectFolder: true
+-                     title: qsTr("Claude Code working directory")
++                     title: qsTr("Working directory")
+                      onAccepted: path => root.setClaudeCodeCwd(path)
+                  }
+              }
+@@ -2300,6 +2505,30 @@ Item {
+                  }
+              }
+ 
++
++             UsageRing {
++                 id: usageRing
++
++                 readonly property var saved: chatStore.currentProp("contextUsage")
++                 readonly property var session: chatStore.currentProp("cliSession")
++
++                 visible: root.usesCli
++                 implicitHeight: providerSelector.height
++                 provider: root.provider
++                 options: ({
++                     "bin": root.claudeCodeBinPath(),
++                     "launcher": CliAgents.launcher,
++                     "sessionId": session?.provider === root.provider ? session.id : ""
++                 })
++                 environment: root.isClaudeCode && root.activeClaudeConfigDir() !== "" ? ({ "CLAUDE_CONFIG_DIR": root.activeClaudeConfigDir() }) : ({})
++                 chatContext: saved?.provider === root.provider ? saved : null
++             }
++
++             UsageCard {
++                 ring: usageRing
++                 visible: usageRing.visible && usageRing.open
++                 width: selectorRow.width
++             }
+          }
+ 
+          Item {
+@@ -2379,7 +2608,7 @@ Item {
+                          Item {
+                              id: statusFooter
+ 
+-                             readonly property bool shown: isThinking || (root.isClaudeCode && root.isTyping)
++                             readonly property bool shown: isThinking || (root.usesCli && root.isTyping)
+                              readonly property real maxBubbleWidth: listView.width * 0.85
+                              readonly property real naturalWidth: footerCol.implicitWidth + Tokens.padding.medium * 2 + 8
+                              property real stableWidth: 0
+@@ -2420,7 +2649,7 @@ Item {
+                                          spacing: Tokens.spacing.small
+ 
+                                          LoadingIndicator {
+-                                             visible: !root.isClaudeCode
++                                             visible: !root.usesCli
+                                              width: 20
+                                              height: 20
+                                              color: Colours.palette.m3primary
+@@ -2432,7 +2661,7 @@ Item {
+                                              readonly property var frames: ["·", "✢", "✳", "✶", "✻", "✽", "✻", "✶", "✳", "✢"]
+                                              property int frame: 0
+ 
+-                                             visible: root.isClaudeCode
++                                             visible: root.usesCli
+                                              width: 20
+                                              height: 20
+                                              horizontalAlignment: Text.AlignHCenter
+@@ -2543,7 +2772,7 @@ Item {
+                                          }
+                                      }
+                                      StyledText {
+-                                         visible: root.isClaudeCode && root.isTyping
++                                         visible: root.usesCli && root.isTyping
+                                          width: Math.min(implicitWidth, statusFooter.maxBubbleWidth - Tokens.padding.medium * 2 - 8)
+                                          leftPadding: 20 + Tokens.spacing.small
+                                          text: root.formatElapsed(root.claudeCodeElapsed)
+@@ -3075,6 +3304,21 @@ Item {
+          }
+     }
+ 
++    Component {
++        id: cliModelsProcess
++
++        Process {
++            id: modelsProc
++
++            property string agent
++
++            stdout: StdioCollector {
++                onStreamFinished: root.applyCliModels(modelsProc.agent, text)
++            }
++            onExited: modelsProc.destroy()
++        }
++    }
++
+     Component {
+         id: claudeCodeSessionComponent
+ 
+diff --git a/shell/modules/sidebar/Content.qml b/shell/modules/sidebar/Content.qml
+index 57062b1e..763c5efc 100644
+--- a/shell/modules/sidebar/Content.qml
++++ b/shell/modules/sidebar/Content.qml
+@@ -19,7 +19,7 @@ Item {
+     readonly property bool isBarHorizontal: Config.bar.position === "top" || Config.bar.position === "bottom"
+     readonly property bool showPopoutSeparator: isBarHorizontal && root.visibilities.sidebar && popouts && popouts.hasCurrent && popouts.currentName !== "dockhover" && popouts.currentName !== "dockcontext" && popouts.currentName !== "activewindow" && popouts.currentName !== "greeter" && popouts.currentName !== "greetercontext" && popouts.currentName !== "github"
+     readonly property bool keepLoaded: (aiLoader.item?.busy ?? false) || Visibilities.openDialogs > 0
+-    readonly property bool aiEnabled: GlobalConfig.ai.enableAiAssistant && (GlobalConfig.ai.enableOllama || GlobalConfig.ai.enableClaudeCode || GlobalConfig.ai.enableClaude || GlobalConfig.ai.enableOpenai || GlobalConfig.ai.enableGemini || GlobalConfig.ai.enableOpenrouter || GlobalConfig.ai.enableOpencode || GlobalConfig.ai.enableOpencodeGo || GlobalConfig.ai.enableCheaperInference)
++    readonly property bool aiEnabled: GlobalConfig.ai.enableAiAssistant && (GlobalConfig.ai.enableOllama || GlobalConfig.ai.enableClaudeCode || GlobalConfig.ai.enableClaude || GlobalConfig.ai.enableOpenai || GlobalConfig.ai.enableGemini || GlobalConfig.ai.enableOpenrouter || GlobalConfig.ai.enableOpencode || GlobalConfig.ai.enableOpencodeGo || GlobalConfig.ai.enableCheaperInference || GlobalConfig.ai.enableOpencodeCli || GlobalConfig.ai.enableAntigravityCli || GlobalConfig.ai.enableCodexCli)
+ 
+     function checkAiTab(): void {
+         if (!root.aiEnabled && root.activeTab === "ai") {
+diff --git a/shell/modules/sidebar/ai/ClaudeCodeSession.qml b/shell/modules/sidebar/ai/ClaudeCodeSession.qml
+index e6dba36f..2eb536c1 100644
+--- a/shell/modules/sidebar/ai/ClaudeCodeSession.qml
++++ b/shell/modules/sidebar/ai/ClaudeCodeSession.qml
+@@ -2,14 +2,18 @@ import QtQuick
+ import Quickshell.Io
+ import qs.utils
+ import "claudecode.js" as ClaudeCode
++import "cliagents.js" as CliAgents
+ 
+ Process {
+     id: root
+ 
+     property string chatId
+     property string msgId
++    // A provider from cliagents.js, or empty for Claude Code.
++    property string agent
+     property bool stopped: false
+-    readonly property var stream: ClaudeCode.createState()
++    readonly property var stream: ClaudeCode.createState(CliAgents.agents[agent])
++    readonly property var agentState: CliAgents.createState()
+     property real startedAt: 0
+     property int outputTokens: 0
+     property bool toolRunning: false
+@@ -48,7 +52,11 @@ Process {
+     }
+ 
+     stdout: SplitParser {
+-        onRead: line => root.dispatch(ClaudeCode.handleLine(root.stream, line))
++        onRead: line => {
++            const lines = root.agent === "" ? [line] : CliAgents.translate(root.agent, root.agentState, line).map(e => JSON.stringify(e));
++            for (let i = 0; i < lines.length; i++)
++                root.dispatch(ClaudeCode.handleLine(root.stream, lines[i]));
++        }
+     }
+     stderr: SplitParser {
+         onRead: line => {
+@@ -56,7 +64,7 @@ Process {
+             if (t === "")
+                 return;
+             root.stream.errAcc += t + "\n";
+-            Logger.log("[ClaudeCode] " + t);
++            Logger.log("[" + (root.agent || "ClaudeCode") + "] " + t);
+         }
+     }
+ 
+diff --git a/shell/modules/sidebar/ai/UsageCard.qml b/shell/modules/sidebar/ai/UsageCard.qml
+new file mode 100644
+index 00000000..68b99a87
+--- /dev/null
++++ b/shell/modules/sidebar/ai/UsageCard.qml
+@@ -0,0 +1,129 @@
++pragma ComponentBehavior: Bound
++
++import QtQuick
++import QtQuick.Layouts
++import Caelestia.Config
++import qs.components
++import qs.components.controls
++import qs.services
++import "claudecode.js" as ClaudeCode
++
++// The details behind a UsageRing: every limit, the chat's context and notes.
++StyledRect {
++    id: root
++
++    required property UsageRing ring
++
++    readonly property var rows: {
++        const out = ring.usage.limits.map(l => ({
++            "label": windowLabel(l.window) + (l.detail ? " · " + l.detail : ""),
++            "status": qsTr("%1% left").arg(Math.round((1 - l.used) * 100)),
++            "hint": l.resets ? qsTr("Resets %1").arg(when(l.resets)) : "",
++            "used": l.used
++        }));
++        const c = ring.context;
++        if (c)
++            out.push({
++                "label": qsTr("Context"),
++                "status": ClaudeCode.formatTokens(c.used) + (c.max ? " / " + ClaudeCode.formatTokens(c.max) : ""),
++                "hint": "",
++                "used": c.max ? c.used / c.max : -1
++            });
++        return out;
++    }
++
++    readonly property string footer: {
++        if (rows.length === 0 && ring.usage.notes.length === 0)
++            return ring.loading ? qsTr("Checking usage…") : qsTr("No usage reported yet");
++        if (ring.usage.asOf > 0)
++            return qsTr("As of the last reply, %1").arg(when(ring.usage.asOf));
++        return ring.usage.notes.length > 0 ? qsTr("Today: %1").arg(ring.usage.notes.join(" · ")) : "";
++    }
++
++    function windowLabel(w: var): string {
++        if (w === "5h")
++            return qsTr("5 hours");
++        if (w === "week")
++            return qsTr("Week");
++        return qsTr("%1 days").arg(w);
++    }
++
++    function when(t: var): string {
++        return typeof t === "number" ? new Date(t).toLocaleString(Qt.locale(), "d MMM, HH:mm") : t;
++    }
++
++    implicitHeight: column.implicitHeight + Tokens.padding.medium * 2
++    radius: Tokens.rounding.medium
++    color: Colours.tPalette.m3surfaceContainerHigh
++
++    ColumnLayout {
++        id: column
++
++        anchors.left: parent.left
++        anchors.right: parent.right
++        anchors.top: parent.top
++        anchors.margins: Tokens.padding.medium
++        spacing: Tokens.spacing.medium
++
++        Repeater {
++            model: root.rows
++
++            ColumnLayout {
++                id: row
++
++                required property var modelData
++
++                Layout.fillWidth: true
++                spacing: Tokens.spacing.small
++
++                RowLayout {
++                    Layout.fillWidth: true
++
++                    StyledText {
++                        Layout.fillWidth: true
++                        text: row.modelData.label
++                        font: Tokens.font.label.medium
++                        elide: Text.ElideRight
++                    }
++
++                    StyledText {
++                        text: row.modelData.status
++                        color: Colours.palette.m3onSurfaceVariant
++                        font: Tokens.font.label.medium
++                    }
++                }
++
++                StyledRect {
++                    Layout.fillWidth: true
++                    visible: row.modelData.used >= 0
++                    implicitHeight: 6
++                    radius: Tokens.rounding.full
++                    color: Qt.alpha(Colours.palette.m3onSurface, 0.15)
++
++                    StyledRect {
++                        width: parent.width * Math.min(1, Math.max(0, row.modelData.used))
++                        height: parent.height
++                        radius: Tokens.rounding.full
++                        color: row.modelData.used > 0.85 ? Colours.palette.m3error : Colours.palette.m3primary
++                    }
++                }
++
++                StyledText {
++                    visible: row.modelData.hint !== ""
++                    text: row.modelData.hint
++                    color: Colours.palette.m3onSurfaceVariant
++                    font: Tokens.font.label.small
++                }
++            }
++        }
++
++        StyledText {
++            Layout.fillWidth: true
++            visible: root.footer !== ""
++            text: root.footer
++            color: Colours.palette.m3onSurfaceVariant
++            font: Tokens.font.label.small
++            wrapMode: Text.WordWrap
++        }
++    }
++}
+diff --git a/shell/modules/sidebar/ai/UsageRing.qml b/shell/modules/sidebar/ai/UsageRing.qml
+new file mode 100644
+index 00000000..6b047b19
+--- /dev/null
++++ b/shell/modules/sidebar/ai/UsageRing.qml
+@@ -0,0 +1,82 @@
++import QtQuick
++import Quickshell.Io
++import Caelestia.Config
++import qs.components
++import qs.components.controls
++import qs.services
++import "usage.js" as Usage
++
++// How full the provider's limits (or the chat's context) are, at a glance.
++// Clicking it opens the UsageCard with the details.
++StyledRect {
++    id: root
++
++    property string provider
++    // What Usage.command() needs: { bin, sessionId, launcher }.
++    property var options: ({})
++    property var environment: ({})
++    // { used, max } in tokens, or null before the first reply.
++    property var chatContext: null
++    property bool open: false
++
++    property var byProvider: ({})
++    readonly property var usage: byProvider[provider] ?? Usage.parse("", "", 0)
++    readonly property var context: usage.context ?? chatContext
++    readonly property real value: Usage.headline(usage.limits, context)
++    readonly property bool loading: query.running
++
++    function refresh(): void {
++        const cmd = Usage.command(provider, options);
++        if (!cmd || query.running)
++            return;
++        query.agent = provider;
++        query.command = cmd;
++        query.environment = environment;
++        query.running = true;
++    }
++
++    implicitWidth: implicitHeight
++    radius: Tokens.rounding.full
++    color: Colours.tPalette.m3secondaryContainer
++
++    onProviderChanged: Qt.callLater(refresh)
++
++    StateLayer {
++        radius: Tokens.rounding.full
++        color: Colours.palette.m3onSecondaryContainer
++        onClicked: {
++            root.open = !root.open;
++            if (root.open)
++                root.refresh();
++        }
++    }
++
++    CircularProgress {
++        anchors.centerIn: parent
++        width: parent.height * 0.62
++        height: width
++        implicitSize: width
++        value: root.value
++        strokeWidth: 3
++        fgColour: root.value > 0.85 ? Colours.palette.m3error : Colours.palette.m3primary
++        bgColour: Qt.alpha(Colours.palette.m3onSurface, 0.2)
++        hasEndIndicator: false
++    }
++
++    Process {
++        id: query
++
++        property string agent
++
++        stdout: StdioCollector {
++            onStreamFinished: root.byProvider = Object.assign({}, root.byProvider, {
++                [query.agent]: Usage.parse(query.agent, text, Date.now())
++            })
++        }
++        // The provider was switched while this ran.
++        onExited: {
++            if (agent !== root.provider)
++                Qt.callLater(root.refresh);
++        }
++    }
++}
+diff --git a/shell/modules/sidebar/ai/chatsessions.js b/shell/modules/sidebar/ai/chatsessions.js
+index 95ec905e..46a2f7f9 100644
+--- a/shell/modules/sidebar/ai/chatsessions.js
++++ b/shell/modules/sidebar/ai/chatsessions.js
+@@ -1,7 +1,7 @@
+ .pragma library
+ 
+ // A session: { id, title, messages, claudeCodeCwd, claudeCodePermissionMode,
+-// claudeCodeSessionId, claudeCodeSessionAccount, provider, updatedAt, pinned,
++// claudeCodeSessionId, claudeCodeSessionAccount, cliSession, cliModes, provider, updatedAt, pinned,
+ // titleLocked }. A message has a stable id, which is how running requests find
+ // the message they write to.
+ 
+diff --git a/shell/modules/sidebar/ai/claudecode.js b/shell/modules/sidebar/ai/claudecode.js
+index 7eed54d8..788c6fc4 100644
+--- a/shell/modules/sidebar/ai/claudecode.js
++++ b/shell/modules/sidebar/ai/claudecode.js
+@@ -265,6 +265,13 @@ function isAuthError(text) {
+     return needles.some(n => t.indexOf(n) !== -1);
+ }
+ 
++// How another CLI's failures are worded; without one it is Claude Code.
++function cliAuthHint(cli) {
++    if (!cli)
++        return authHint;
++    return "It appears that " + cli.name + " is not logged in.\n\nOpen a terminal, run `" + cli.bin + "`, log in, then try again here.";
++}
++
+ var authHint = "It appears that Claude is not logged into your account.\n\nOpen a terminal, run the command `claude`, and log in with your subscription, then try again here.";
+ 
+ //   text { text }        the reply text so far
+@@ -277,8 +284,10 @@ var authHint = "It appears that Claude is not logged into your account.\n\nOpen
+ //   usage { text }       the usage line changed after the reply finished
+ //   finished { reply }   the reply is complete, see finish()
+ 
+-function createState() {
++function createState(cli) {
+     return {
++        cli: cli || null,
++        context: null,
+         acc: "",
+         thought: "",
+         sessionId: "",
+@@ -342,6 +351,8 @@ function handleLine(st, line) {
+     if (evt.session_id)
+         st.sessionId = evt.session_id;
+ 
++    noteContext(st, evt);
++
+     if (evt.type === "system")
+         handleTaskEvent(st, evt, out);
+     else if (evt.parent_tool_use_id)
+@@ -357,6 +368,20 @@ function handleLine(st, line) {
+     return out;
+ }
+ 
++// How full the context is: what the last request read and wrote, and the window
++// once the result names it. Subagents have a context of their own.
++function noteContext(st, evt) {
++    var u = evt.type === "assistant" && !evt.parent_tool_use_id && evt.message && evt.message.usage;
++    if (u)
++        st.context = {
++            used: (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.output_tokens || 0),
++            max: 0
++        };
++    if (evt.type === "result" && st.context)
++        for (var model in evt.modelUsage || {})
++            st.context.max = Math.max(st.context.max, evt.modelUsage[model].contextWindow || 0);
++}
++
+ function handleStreamEvent(st, ev, out) {
+     if (ev.type === "message_start") {
+         st.needSep = true;
+@@ -466,7 +491,7 @@ function handleResult(st, evt, out) {
+     if (!errored && st.tools.some(t => t.async && !t.done))
+         return;
+     if (errored && (isAuthError(resText) || isAuthError(st.errAcc)))
+-        st.acc = authHint;
++        st.acc = cliAuthHint(st.cli);
+     else if (st.acc.trim() === "" && resText !== "")
+         st.acc = resText;
+     else if (errored && resText !== "" && st.acc.indexOf(resText) === -1)
+@@ -552,7 +577,7 @@ function finish(st) {
+         for (var k = 0; k < steps.length; k++)
+             steps[k].done = true;
+     }
+-    return { text: st.acc.trim(), tools: st.tools, usage: st.usage, sessionId: st.sessionId };
++    return { text: st.acc.trim(), tools: st.tools, usage: st.usage, sessionId: st.sessionId, context: st.context };
+ }
+ 
+ // The process exited. Returns the reply if it was not finished yet: with
+@@ -561,15 +586,17 @@ function handleExit(st, code, stopped) {
+     if (st.done)
+         return null;
+     if (st.acc.trim() === "" && !stopped) {
++        var name = st.cli ? st.cli.name : "Claude Code";
++        var bin = st.cli ? st.cli.bin : "claude";
+         if (isAuthError(st.errAcc)) {
+-            st.acc = authHint;
++            st.acc = cliAuthHint(st.cli);
+         } else if (code !== 0) {
+             var err = st.errAcc.trim();
+             var lines = err.split("\n");
+             if (lines.length > 20)
+                 err = lines.slice(lines.length - 20).join("\n");
+-            st.acc = "⚠️ Claude Code exited with code " + code + "."
+-                + (err !== "" ? "\n\n```\n" + err + "\n```" : "\n\nIs the `claude` CLI installed and logged in? Try running `claude` in a terminal.");
++            st.acc = "⚠️ " + name + " exited with code " + code + "."
++                + (err !== "" ? "\n\n```\n" + err + "\n```" : "\n\nIs the `" + bin + "` CLI installed and logged in? Try running `" + bin + "` in a terminal.");
+         }
+     }
+     return finish(st);
+diff --git a/shell/modules/sidebar/ai/cliagents.js b/shell/modules/sidebar/ai/cliagents.js
+new file mode 100644
+index 00000000..d28f36ea
+--- /dev/null
++++ b/shell/modules/sidebar/ai/cliagents.js
+@@ -0,0 +1,331 @@
++.pragma library
++
++// Command-line agents other than Claude Code. Their JSON events are translated
++// to Claude Code's stream-json, so claudecode.js handles the reply either way.
++
++// Neither CLI can ask for permission without a terminal, and both run commands
++// unasked by default (their plan modes only instruct the model). These rules
++// are enforced by the CLI itself: read and search, nothing else. The
++// modes after "plan" lift them in part or whole.
++var opencodeConfig = {
++    permission: {
++        "*": "deny",
++        read: "allow",
++        grep: "allow",
++        glob: "allow",
++        list: "allow",
++        webfetch: "allow",
++        websearch: "allow"
++    }
++};
++var antigravitySettings = {
++    permissions: { deny: ["command(*)", "write_file(*)", "mcp(*)", "execute_url(*)"] }
++};
++
++var agents = {
++    "opencode-cli": {
++        name: "opencode CLI",
++        bin: "opencode",
++        modes: ["auto", "acceptEdits", "plan", "default"],
++        autoMode: "auto",
++        models: "opencode models"
++    },
++    "antigravity-cli": {
++        name: "Antigravity CLI",
++        bin: "agy",
++        modes: ["bypassPermissions", "auto", "acceptEdits", "plan", "default"],
++        autoMode: "bypassPermissions",
++        models: "sed -n -e 's/^ *\"model\": *\"\\(.*\\)\".*/default\\t\\1/p' -e 's/^ *\"\\(planner\\|executor\\)\": *\"\\(.*\\)\".*/default:\\1\\t\\2/p' \"$HOME/.gemini/antigravity-cli/settings.json\"; agy models"
++    },
++    "codex-cli": {
++        name: "Codex CLI",
++        bin: "codex",
++        modes: ["bypassPermissions", "auto", "plan", "default"],
++        autoMode: "auto",
++        models: "sed -n 's/^model *= *\"\\(.*\\)\"/default\\t\\1/p' \"$HOME/.codex/config.toml\"; cat \"$HOME/.codex/models_cache.json\""
++    }
++};
++
++function isAgent(provider) {
++    return agents.hasOwnProperty(provider);
++}
++
++// Extends PATH: the session's often lacks the directories these CLIs
++// install to. opencode waits for its input to end, so there is none.
++var launcher = ["sh", "-c", "PATH=\"$HOME/.local/bin:$HOME/.opencode/bin:$PATH\"; exec \"$@\" </dev/null", "sh"];
++
++function modelsCommand(provider) {
++    return launcher.concat(["sh", "-c", agents[provider].models]);
++}
++
++// The output of modelsCommand(), one "id" or "id<tab>name" per line, as
++// [{ id, label }]. "default" is the model the CLI is configured with.
++function parseModels(text) {
++    var models = [{ id: "default", label: "default" }];
++    var json = (text || "").search(/^\{/m);
++    if (json !== -1) {
++        models = models.concat(codexModels(text.substring(json)));
++        text = text.substring(0, json);
++    }
++    var lines = (text || "").split("\n");
++    for (var i = 0; i < lines.length; i++) {
++        var parts = lines[i].trim().split("\t");
++        if (parts[0] === "default" && parts[1])
++            models[0].label = "default (" + parts[1] + ")";
++        else if (/^[^\s]+$/.test(parts[0]) && parts[0] !== "default")
++            models.push({ id: parts[0], label: parts[1] || parts[0] });
++    }
++    return models;
++}
++
++// Codex keeps the effort apart from the model; one "model:effort" id per pair
++// matches how the others list theirs.
++function codexModels(json) {
++    var out = [];
++    try {
++        JSON.parse(json).models.filter(m => m.visibility === "list").forEach(m => {
++            (m.supported_reasoning_levels || []).forEach(l => out.push({
++                id: m.slug + ":" + l.effort,
++                label: m.display_name + " (" + l.effort + ")"
++            }));
++        });
++    } catch (e) {}
++    return out;
++}
++
++// Antigravity's Orchestrator is two models: one plans, the other carries the
++// plan out. These are the families it accepts for each.
++var orchestratorRoles = { planner: /neon|carbon|argon|opus/, executor: /helium|hydrogen|neon|sonnet/ };
++
++function roleModels(models, role) {
++    return models.filter(m => orchestratorRoles[role].test(m.id) && !/orchestrator/.test(m.id));
++}
++
++// The id of the model a role has in the CLI's own settings, or "".
++function savedRoleModel(models, role) {
++    var saved = models.find(m => m.id === "default:" + role);
++    return (saved && roleModels(models, role).find(m => m.label === saved.label) || {}).id || "";
++}
++
++// The CLIs' own plan modes do not fit a chat: Antigravity's writes the plan to a
++// file the read-only rules block, opencode's just refuses, Codex has none here.
++var planPrompt = "Plan mode: change nothing. Study the request below and answer with a step-by-step plan for approval.\n\n";
++
++// The command for one reply. opts: { mode, orchestrator: { planner, executor } }.
++// mode is one of the agent's modes, named as Claude Code's; "default" only reads.
++// In "auto" Antigravity reviews the risky commands, Codex is confined to the
++// working directory, and opencode allows all that its configuration does not deny.
++function replyCommand(provider, prompt, sessionId, model, opts) {
++    var mode = opts && agents[provider].modes.indexOf(opts.mode) !== -1 ? opts.mode : "default";
++    var free = mode === "auto" || mode === "bypassPermissions";
++    if (mode === "plan")
++        prompt = planPrompt + prompt;
++    var cmd = launcher.slice();
++    var modelArgs = model && model !== "default" ? ["--model", model] : [];
++    if (provider === "antigravity-cli") {
++        var deny = antigravitySettings.permissions.deny;
++        if (mode === "acceptEdits")
++            deny = deny.filter(r => r !== "write_file(*)");
++        var settings = free ? {} : { permissions: { deny: deny } };
++        if (opts && opts.orchestrator)
++            settings.orchestrator = opts.orchestrator;
++        cmd.push("agy", "--disable-slash-commands", "--settings", JSON.stringify(settings),
++            "--output-format", "stream-json");
++        if (mode === "bypassPermissions")
++            cmd.push("--dangerously-skip-permissions");
++        else if (mode === "auto")
++            cmd.push("--mode", "auto");
++        else if (mode === "acceptEdits")
++            cmd.push("--mode", "accept-edits");
++        cmd = cmd.concat(modelArgs);
++        if (sessionId)
++            cmd.push("--conversation", sessionId);
++        cmd.push("--print=" + prompt);
++        return cmd;
++    }
++    if (provider === "codex-cli") {
++        cmd.push("codex", "exec");
++        if (mode === "bypassPermissions")
++            cmd.push("--dangerously-bypass-approvals-and-sandbox");
++        else
++            cmd.push("--sandbox", mode === "auto" ? "workspace-write" : "read-only");
++        cmd.push("--skip-git-repo-check", "--json");
++        if (modelArgs.length > 0) {
++            var pair = model.split(":");
++            cmd.push("--model", pair[0], "-c", "model_reasoning_effort=" + pair[1]);
++        }
++        if (sessionId)
++            cmd.push("resume", sessionId);
++        cmd.push("--", prompt);
++        return cmd;
++    }
++    // A running opencode service would ignore the environment, hence --standalone.
++    if (!free) {
++        var rules = Object.assign({}, opencodeConfig.permission, mode === "acceptEdits" ? { edit: "allow", write: "allow" } : {});
++        cmd.push("env", "OPENCODE_CONFIG_CONTENT=" + JSON.stringify({ permission: rules }));
++    }
++    cmd.push("opencode", "run", "--standalone", "--format", "json");
++    if (free)
++        cmd.push("--auto");
++    cmd = cmd.concat(modelArgs);
++    if (sessionId)
++        cmd.push("--session", sessionId);
++    cmd.push("--", prompt);
++    return cmd;
++}
++
++function createState() {
++    return { started: Date.now(), step: -1, input: 0, cached: 0, output: 0, cost: 0, turns: 0 };
++}
++
++// One line of the agent's output as a list of Claude Code events.
++function translate(provider, st, line) {
++    var evt;
++    try {
++        evt = JSON.parse(line);
++    } catch (e) {
++        return [];
++    }
++    if (!evt || typeof evt !== "object")
++        return [];
++    if (provider === "codex-cli")
++        return fromCodex(st, evt);
++    return provider === "antigravity-cli" ? fromAntigravity(st, evt) : fromOpencode(st, evt);
++}
++
++function messageStart() {
++    return { type: "stream_event", event: { type: "message_start" } };
++}
++
++function textDelta(text) {
++    return { type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: text } } };
++}
++
++// Carries only the usage of one request, for the context indicator.
++function requestUsage(input, cached, output) {
++    return { type: "assistant", message: { content: [], usage: {
++        input_tokens: input, cache_read_input_tokens: cached, output_tokens: output
++    } } };
++}
++
++function toolUse(id, name, input) {
++    return { type: "assistant", message: { content: [{ type: "tool_use", id: id, name: name, input: input }] } };
++}
++
++function toolResult(id, content, isError) {
++    return { type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content: content, is_error: isError }] } };
++}
++
++function errorResult(message) {
++    return { type: "result", is_error: true, result: message || "Unknown error" };
++}
++
++function fromOpencode(st, evt) {
++    var part = evt.part || {};
++    var out = [{ type: "system", subtype: "init", session_id: evt.sessionID }];
++
++    if (evt.type === "text") {
++        out.push(messageStart(), textDelta(part.text || ""));
++    } else if (evt.type === "tool_use") {
++        var state = part.state || {};
++        var input = state.input || {};
++        var failed = state.status === "error";
++        out.push(toolUse(part.id, part.tool, input.filePath ? { file_path: input.filePath } : input));
++        out.push(toolResult(part.id, String((failed ? state.error : state.output) || ""), failed));
++    } else if (evt.type === "step_finish") {
++        var tokens = part.tokens || {};
++        st.input += tokens.input || 0;
++        st.cached += (tokens.cache || {}).read || 0;
++        st.output += tokens.output || 0;
++        st.cost += part.cost || 0;
++        st.turns++;
++        out.push(requestUsage(tokens.input, (tokens.cache || {}).read, tokens.output));
++        if (part.reason !== "tool-calls") {
++            var result = {
++                type: "result",
++                num_turns: st.turns,
++                usage: { input_tokens: st.input, cache_read_input_tokens: st.cached, output_tokens: st.output }
++            };
++            if (st.cost > 0)
++                result.total_cost_usd = st.cost;
++            out.push(result);
++        }
++    } else if (evt.type === "error") {
++        var err = evt.error || {};
++        out.push(errorResult(err.message || (err.data || {}).message || err.name));
++    }
++    return out;
++}
++
++function fromAntigravity(st, evt) {
++    if (evt.event === "init")
++        return [{ type: "system", subtype: "init", session_id: evt.conversation_id }];
++
++    if (evt.event === "result") {
++        var r = evt.result || {};
++        // Its own totals are those of the whole conversation.
++        var usage = r.usage || {};
++        if (st.turns > 0)
++            usage = { input_tokens: st.input, cache_read_tokens: st.cached, output_tokens: st.output };
++        if (r.status !== "SUCCESS")
++            return [errorResult(r.error ? (r.error.message || String(r.error)) : r.response || r.status)];
++        return [{
++            type: "result",
++            result: r.response || "",
++            duration_ms: Date.now() - st.started,
++            num_turns: 1,
++            usage: {
++                input_tokens: usage.input_tokens,
++                cache_read_input_tokens: usage.cache_read_tokens,
++                output_tokens: usage.output_tokens
++            }
++        }];
++    }
++
++    var step = evt.step_update || {};
++    var out = [];
++    if (step.step_type === "agent_response" && step.state === "DONE" && step.usage) {
++        st.input += step.usage.input_tokens || 0;
++        st.cached += step.usage.cache_read_tokens || 0;
++        st.output += step.usage.output_tokens || 0;
++        st.turns++;
++    }
++    if (step.step_type === "agent_response" && step.text_delta) {
++        if (step.step_index !== st.step)
++            out.push(messageStart());
++        st.step = step.step_index;
++        out.push(textDelta(step.text_delta));
++        if (step.usage)
++            out.push(requestUsage(step.usage.input_tokens, step.usage.cache_read_tokens, step.usage.output_tokens));
++    } else if (step.step_type === "tool") {
++        var info = step.tool_info || {};
++        var params = info.parameters || {};
++        var id = "step" + step.step_index;
++        out.push(toolUse(id, step.tool_name, params.CommandLine ? { command: params.CommandLine } : params));
++        if (step.state === "DONE" || step.state === "ERROR")
++            out.push(toolResult(id, info.error ? info.error.message : String(info.output || ""), step.state === "ERROR"));
++    }
++    return out;
++}
++
++function fromCodex(st, evt) {
++    if (evt.type === "thread.started")
++        return [{ type: "system", subtype: "init", session_id: evt.thread_id }];
++    if (evt.type === "turn.completed") {
++        // input_tokens already counts the cached ones.
++        var u = evt.usage || {};
++        return [{ type: "result", num_turns: 1, usage: { input_tokens: u.input_tokens, output_tokens: u.output_tokens } }];
++    }
++    if (evt.type === "turn.failed")
++        return [errorResult((evt.error || {}).message)];
++
++    var item = evt.item || {};
++    if (evt.type === "item.completed" && item.type === "agent_message")
++        return [messageStart(), textDelta(item.text || "")];
++    if (item.type !== "command_execution")
++        return [];
++    var out = [toolUse(item.id, "shell", { command: item.command })];
++    if (evt.type === "item.completed")
++        out.push(toolResult(item.id, item.aggregated_output || "", item.status === "failed"));
++    return out;
++}
+diff --git a/shell/modules/sidebar/ai/usage.js b/shell/modules/sidebar/ai/usage.js
+new file mode 100644
+index 00000000..8f4e613d
+--- /dev/null
++++ b/shell/modules/sidebar/ai/usage.js
+@@ -0,0 +1,113 @@
++.pragma library
++
++// How much of each CLI's quota is left. Only asks for what the CLI already
++// knows; none of these commands spends tokens.
++
++// opts: { bin, sessionId, launcher }. Null for a provider without usage.
++function command(provider, opts) {
++    if (provider === "claude-code")
++        return [opts.bin, "-p", "/usage", "--no-session-persistence", "--output-format", "json"];
++    if (provider === "antigravity-cli")
++        return opts.launcher.concat(["agy", "usage", "--json"]);
++    if (provider === "opencode-cli")
++        return opts.launcher.concat(["opencode", "stats", "--days", "0", "--cost"]);
++    if (provider === "codex-cli")
++        // Codex only learns its limits from a reply and logs them in the session.
++        return ["sh", "-c",
++            "cd \"$HOME/.codex/sessions\" || exit; "
++            + "f=$(find . -name '*.jsonl' -printf '%T@ %p\\n' | sort -rn | head -1 | cut -d' ' -f2-); "
++            + "grep '\"rate_limits\":{' \"$f\" | tail -1; "
++            + "[ -n \"$1\" ] && find . -name \"*$1.jsonl\" -exec grep '\"last_token_usage\":{' {} + | tail -1",
++            "sh", opts.sessionId || ""];
++    return null;
++}
++
++// { limits: [{ window, detail, used, resets }], notes: [string], asOf, context }.
++// window is "5h", "week" or a number of days; used goes from 0 to 1; resets is
++// a time in ms or the CLI's own wording.
++function parse(provider, text, now) {
++    var out = { limits: [], notes: [], asOf: 0, context: null };
++    try {
++        if (provider === "claude-code")
++            parseClaude(JSON.parse(text).result || "", out);
++        else if (provider === "antigravity-cli")
++            parseAntigravity(JSON.parse(text).response || "", out);
++        else if (provider === "codex-cli")
++            parseCodex(text, out, now);
++        else if (provider === "opencode-cli")
++            parseOpencode(text, out);
++    } catch (e) {}
++    return out;
++}
++
++function parseClaude(text, out) {
++    var re = /^Current (session|week)(?: \(([^)]*)\))?: (\d+)% used.*?(?:resets (.+?)(?: \([^)]*\))?)?$/gm;
++    var m;
++    while ((m = re.exec(text)) !== null)
++        out.limits.push({
++            window: m[1] === "session" ? "5h" : "week",
++            detail: !m[2] || m[2] === "all models" ? "" : m[2],
++            used: Number(m[3]) / 100,
++            resets: m[4] || ""
++        });
++}
++
++function parseAntigravity(text, out) {
++    text.split("\n").forEach(line => {
++        var p = line.split("\t");
++        if (p.length < 3)
++            return;
++        out.limits.push({
++            window: p[1].indexOf("Five Hour") === 0 ? "5h" : "week",
++            detail: p[0].replace(/ [Mm]odels$/, ""),
++            used: 1 - parseInt(p[2]) / 100,
++            resets: Date.parse(p[3]) || ""
++        });
++    });
++}
++
++function parseCodex(text, out, now) {
++    text.split("\n").forEach((line, i) => {
++        var at = line.indexOf("{");
++        if (at === -1)
++            return;
++        var evt = JSON.parse(line.substring(at));
++        var info = evt.payload.info;
++        // The second line belongs to this chat's own session.
++        if (i > 0) {
++            if (info)
++                out.context = { used: info.last_token_usage.total_tokens, max: info.model_context_window };
++            return;
++        }
++        out.asOf = Date.parse(evt.timestamp) || 0;
++        var limits = evt.payload.rate_limits || {};
++        [limits.primary, limits.secondary].forEach(l => {
++            if (!l)
++                return;
++            var days = Math.round(l.window_minutes / 1440);
++            var resets = l.resets_at * 1000;
++            out.limits.push({
++                window: l.window_minutes <= 300 ? "5h" : days === 7 ? "week" : days,
++                detail: "",
++                used: resets < now ? 0 : l.used_percent / 100,
++                resets: resets < now ? "" : resets
++            });
++        });
++    });
++}
++
++function parseOpencode(text, out) {
++    var plain = text.replace(/\x1b\[[0-9;]*m/g, "");
++    ["cost", "input", "output"].forEach(k => {
++        var m = plain.match(new RegExp("^\\s*" + k + "\\s+(\\S+)\\s*$", "m"));
++        if (m)
++            out.notes.push(k + " " + m[1]);
++    });
++}
++
++// What the ring shows: the limit closest to running out, else the context.
++function headline(limits, context) {
++    if (limits.length > 0)
++        return Math.max.apply(null, limits.map(l => l.used));
++    return context && context.max ? context.used / context.max : 0;
++}
+diff --git a/shell/plugin/src/Caelestia/Config/aiconfig.hpp b/shell/plugin/src/Caelestia/Config/aiconfig.hpp
+index ffb8e8d5..43b62434 100644
+--- a/shell/plugin/src/Caelestia/Config/aiconfig.hpp
++++ b/shell/plugin/src/Caelestia/Config/aiconfig.hpp
+@@ -77,6 +77,11 @@ class AiConfig : public settings::ObjectNode {
+     CONFIG_PROPERTY(QString, cheaperInferenceApiKey, u""_s)
+     CONFIG_PROPERTY(QString, cheaperInferenceUrl, u"https://api.cheaperinference.com/v1"_s)
+     CONFIG_PROPERTY(QString, defaultCheaperInferenceModel, u""_s)
++
++    CONFIG_PROPERTY(bool, enableOpencodeCli, false)
++    CONFIG_PROPERTY(bool, enableAntigravityCli, false)
++    CONFIG_PROPERTY(bool, enableCodexCli, false)
++    CONFIG_PROPERTY(QString, cliAgentModelsJson, u"{}"_s)
+ };
+ 
+ } // namespace caelestia::config
