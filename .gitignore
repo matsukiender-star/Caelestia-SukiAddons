@@ -1,0 +1,6 @@
+*.orig
+*.rej
+*.log
+*.so
+.env
+.claude/
