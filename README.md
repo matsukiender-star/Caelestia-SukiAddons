@@ -1,48 +1,126 @@
+<div align="center">
+
 # Caelestia-SukiAddons
 
-Parches y complementos de Suki para [Caelestia KDE](https://github.com/caelestia-kde/caelestia). No es un proyecto
-oficial de Caelestia: si algo falla con esto puesto, repórtalo aquí y no allá.
+**opencode, Antigravity y Codex dentro del asistente de [Caelestia KDE](https://github.com/caelestia-kde/caelestia), con los mismos controles que ya tenía Claude Code.**
 
-## Qué trae
+![Licencia](https://img.shields.io/badge/licencia-GPL--3.0-b69df8) ![Caelestia](https://img.shields.io/badge/Caelestia-3.0.0-b69df8)
 
-| Parche | Qué hace | Compila |
+[Qué agrega](#qué-agrega) · [Instalar](#instalar) · [Configurar cada agente](#configurar-cada-agente) · [Cómo funciona](#cómo-funciona) · [Problemas comunes](#problemas-comunes)
+
+<img src="imagenes/asistente.png" alt="Antigravity contestando en la barra lateral de Caelestia" width="420">
+
+</div>
+
+Caelestia ya podía platicar con Claude Code desde la barra lateral: elegir modelo, permisos y carpeta. Aquí eso mismo
+funciona con otros agentes de terminal. Usan la sesión que ya iniciaste en cada uno, así que no hay que poner llaves de
+API. Son parches: se ponen y se quitan con un comando.
+
+> Proyecto de la comunidad, no oficial. Si algo falla con esto puesto, repórtalo aquí y no en Caelestia.
+
+## Qué agrega
+
+### Tus agentes en un solo lugar
+
+<img src="imagenes/agentes.png" alt="Menú con Claude Code, opencode, Antigravity y Codex" width="380" align="right">
+
+Cambias de agente desde el menú de arriba. Cada uno trae su propia lista de modelos, recuerda la conversación y muestra
+las herramientas que va usando.
+
+| Agente | Comando | Estado |
 | --- | --- | --- |
-| `desvanecido-listas` | Las listas se desvanecen arriba y abajo al desplazarlas, en vez de cortar el texto. | No |
-| `asistente-ia` | Agrega opencode, Antigravity (`agy`) y Codex al asistente de la barra lateral. | Sí, solo la librería de configuración |
+| Claude Code | `claude` | Ya venía en Caelestia |
+| opencode | `opencode` | Probado |
+| Antigravity | `agy` | Probado |
+| Codex | `codex` | Incluido, **sin probar** |
 
-Con `asistente-ia` también tienes:
+<br clear="right">
 
-- Un círculo con el uso del contexto y los límites de cada agente.
-- Un botón Automático y los modos de permisos de cada agente.
-- Selectores de planificador y ejecutor para el Orchestrator de `agy`.
-- Un arreglo para que los selectores de modelo y permisos muestren lo que elegiste.
+### Botón Automático y modos
 
-En `complementos/cli-agents` está la versión en plugin de opencode y `agy`. **Todavía no sirve**: necesita que
-Caelestia permita a los plugins agregar agentes, y ese cambio aún no existe en el proyecto oficial. El instalador no
-la toca.
+<img src="imagenes/modos.png" alt="Menú de modos de permisos" width="380" align="right">
 
-## Versiones
+Los agentes nuevos empiezan en **Read-only** (solo lectura). El botón **Automático** los deja trabajar sin preguntar, y
+el menú tiene los modos intermedios:
 
-Los parches se aplican sin ajustes sobre Caelestia 3.0.0 y sobre la rama `dev` del 30-12-2026 (`19e9af9f`). La versión
-en uso es la 3.0.0.
+| Modo | Qué puede hacer |
+| --- | --- |
+| Read-only | Leer archivos y buscar en internet |
+| Plan | Lo mismo, y te contesta con un plan |
+| Aceptar ediciones | También editar archivos, sin correr comandos |
+| Automático | Editar, correr comandos y usar tus herramientas MCP |
+| Omitir | Todo, sin ningún filtro |
+
+El modo se guarda por chat y por agente. Un chat nuevo hereda el del chat donde estabas. No todos los agentes tienen
+todos los modos: opencode no tiene Omitir y Codex no tiene Aceptar ediciones.
+
+<br clear="right">
+
+### Uso y límites
+
+<img src="imagenes/uso.png" alt="Panel con los límites por semana y por cinco horas" width="380" align="right">
+
+El círculo muestra cuánto llevas. Al darle clic ves el contexto de la conversación, lo que te queda de cada límite y
+cuándo se reinicia. Cada agente enseña solo los datos que su programa entrega.
+
+<br clear="right">
+
+### Los dos modelos del Orchestrator
+
+<img src="imagenes/orquestador.png" alt="Selectores de planificador y ejecutor" width="380" align="right">
+
+En Antigravity, el modo Orchestrator usa dos modelos por turnos: uno planea y otro ejecuta. Al elegirlo aparecen dos
+menús para escoger cada uno.
+
+<br clear="right">
+
+### Listas que no cortan el texto
+
+<img src="imagenes/desvanecido.png" alt="El chat se desvanece arriba y abajo" width="380" align="right">
+
+Al desplazarte, el texto se desvanece arriba y abajo en vez de cortarse de golpe. Se nota en el chat, el historial y las
+listas de Ajustes. Es un parche aparte, por si solo quieres esto.
+
+<br clear="right">
 
 ## Instalar
 
-Necesitas la instalación normal en tu carpeta de usuario (no la de paquetes del sistema), con `git` y `patch`. Para
-`asistente-ia` también `ninja`, `cmake`, `readelf` y la carpeta `shell/build` que deja el instalador de Caelestia.
+### 1. Revisa que tengas lo necesario
+
+- Caelestia KDE 3.0.0 instalada en tu carpeta de usuario con su instalador, no con un paquete del sistema.
+- `git` y `patch`.
+- Para los agentes, también `ninja`, `cmake` y `readelf`, y la carpeta `shell/build` que deja el instalador de Caelestia.
+
+Con esto lo compruebas. Si no sale ningún «falta», sigue:
 
 ```bash
-./instalar.sh                      # todos
-./instalar.sh desvanecido-listas   # solo uno
+for p in git patch ninja cmake readelf; do command -v $p >/dev/null || echo "falta $p"; done
+[ -d ~/.config/quickshell/caelestia/modules ] || echo "falta Caelestia en tu carpeta de usuario"
+[ -f ~/.local/src/caelestia-kde/shell/build/build.ninja ] || echo "falta la compilación de Caelestia"
 ```
 
-Primero ensaya en una copia. Si un parche no cuadra, se detiene sin cambiar tu instalación. Antes de escribir guarda un
-respaldo en `~/.local/share/caelestia-sukiaddons` y al final reinicia Caelestia.
+### 2. Baja el repositorio
 
-Luego enciende los agentes en los ajustes de IA de Caelestia. Cada uno debe estar instalado y con sesión iniciada desde
-la terminal.
+```bash
+git clone https://github.com/matsukiender-star/Caelestia-SukiAddons.git
+cd Caelestia-SukiAddons
+```
 
-Si tus rutas son otras:
+### 3. Instala
+
+```bash
+./instalar.sh                      # todo
+./instalar.sh asistente-ia         # solo los agentes
+./instalar.sh desvanecido-listas   # solo el desvanecido, no compila nada
+```
+
+Los agentes compilan una librería de Caelestia y tardan más o menos un minuto. Al final Caelestia se reinicia sola.
+
+### 4. Enciende tus agentes
+
+Abre **Ajustes > IA** en Caelestia y activa los que uses. Después ábrelos en la barra lateral, en **Asistente IA**.
+
+### Si tus carpetas son otras
 
 | Variable | Valor normal |
 | --- | --- |
@@ -51,42 +129,92 @@ Si tus rutas son otras:
 | `CAELESTIA_LIB` | `~/.local/lib/qt6/qml/Caelestia/lib/libcaelestia-config.so` |
 | `JOBS` | `2` (procesos al compilar) |
 
-## Quitar
-
 ```bash
-./instalar.sh --quitar
-./instalar.sh --quitar asistente-ia
+CAELESTIA_SRC=~/codigo/caelestia ./instalar.sh
 ```
 
-## Después de actualizar Caelestia
+## Configurar cada agente
 
-La actualización borra los parches. Baja la última versión de este repositorio y vuelve a instalar:
+Instala el que quieras e inicia sesión una vez en la terminal. Caelestia usa esa misma sesión.
+
+| Agente | Instalación | Iniciar sesión | Comprobar |
+| --- | --- | --- | --- |
+| opencode | [opencode.ai](https://opencode.ai) | `opencode auth login` | `opencode models` |
+| Antigravity | [antigravity.google](https://antigravity.google) | `agy` | `agy models` |
+| Codex | [Codex CLI](https://github.com/openai/codex) | `codex login` | `codex login status` |
+
+- **Modelo:** «default» es el que tengas configurado en ese programa.
+- **Carpeta:** el botón de la carpeta decide dónde trabaja el agente. Escoge la de tu proyecto antes de usar Automático.
+- **Herramientas MCP:** se configuran en cada agente. En Automático las puede usar; en Read-only no.
+
+### Antes de prender Automático
+
+- **opencode** hace todo lo que tu configuración no prohíba. Nadie revisa los comandos antes.
+- **Antigravity** corre con `--dangerously-skip-permissions`: edita y ejecuta sin preguntarte.
+- **Codex** se queda dentro de la carpeta elegida, según su propio modo `workspace-write`. No lo hemos probado.
+- Lo que escribes se manda al proveedor que tenga configurado cada agente.
+
+## Actualizar
+
+Cuando actualizas Caelestia, sus archivos reemplazan a los parches. Vuelve a ponerlos:
 
 ```bash
+cd Caelestia-SukiAddons
 git pull && ./instalar.sh
 ```
 
-Si dice que un parche no cuadra, Caelestia cambió esa parte y hay que esperar un parche nuevo. Abre un issue con tu
-versión. Los demás puedes ponerlos por nombre.
+Si dice que un parche no cuadra, Caelestia cambió esa parte. Tu instalación queda como estaba; abre un issue con tu
+versión.
 
-## Antes de usarlo
-
-- **Codex no se ha probado.** Está incluido, pero nadie lo ha usado de verdad todavía.
-- **opencode en Automático no tiene revisor.** Hace todo lo que tu configuración no prohíba y puede usar los MCP que
-  tengas configurados.
-- **`agy` en Automático usa `--dangerously-skip-permissions`.** Edita archivos y corre comandos sin preguntarte.
-- **opencode puede trabarse** si `fs.inotify.max_user_instances` está en 128. Revísalo con
-  `sysctl fs.inotify.max_user_instances` y súbelo si hace falta.
-- Lo que escribes se manda al proveedor que tenga configurado cada agente.
-
-## Pruebas
+## Quitar
 
 ```bash
-pruebas/probar.sh <clon de caelestia-kde> [rama o etiqueta]
+./instalar.sh --quitar                # todo
+./instalar.sh --quitar asistente-ia   # solo uno
 ```
 
-Usa carpetas temporales. No compila ni reinicia nada: revisa que los parches se pongan y se quiten bien, no cómo se ven.
+## Cómo funciona
+
+**El asistente.** Cada mensaje abre el programa del agente en segundo plano, con tu modelo y tu modo. `cliagents.js`
+traduce lo que contesta al formato de Claude Code, y el panel lo dibuja con lo que Caelestia ya tenía.
+
+```text
+tu mensaje > opencode, agy o codex > cliagents.js > asistente de Caelestia
+```
+
+**Los permisos.** La barra no tiene ventana para aprobar cada acción. Por eso el modo Read-only le pasa reglas al propio
+agente, y es él quien bloquea la escritura, los comandos y los MCP.
+
+**El instalador.**
+
+1. Copia los archivos de Caelestia a una carpeta temporal y ensaya ahí los parches.
+2. Si algo no cuadra, se detiene sin tocar tu instalación.
+3. Compila la librería si hace falta.
+4. Guarda un respaldo en `~/.local/share/caelestia-sukiaddons`.
+5. Copia los cambios y reinicia Caelestia.
+
+## Problemas comunes
+
+| Qué pasa | Qué hacer |
+| --- | --- |
+| No aparece el agente | Actívalo en **Ajustes > IA** |
+| Dice que no encuentra el programa | Pruébalo en una terminal. Se busca en tu `PATH`, `~/.local/bin` y `~/.opencode/bin` |
+| Dice que no hay sesión | Inicia sesión en la terminal y vuelve a intentar |
+| opencode se queda pensando | Revisa `sysctl fs.inotify.max_user_instances`. Con 128 se puede trabar: súbelo a 1024 |
+| «no hay compilación previa» | Indica dónde está el código de Caelestia con `CAELESTIA_SRC` |
+| El parche no cuadra | Revisa que uses la 3.0.0 o abre un issue con tu versión |
+
+## Qué hay en el repositorio
+
+| Carpeta | Contenido |
+| --- | --- |
+| `parches/` | Los dos parches |
+| `instalar.sh` | Pone y quita los parches |
+| `complementos/cli-agents/` | opencode y Antigravity como plugin. **Todavía no sirve:** falta que Caelestia acepte agentes desde plugins |
+| `pruebas/` | Prueba del instalador en carpetas temporales |
+| [AGENTS.md](AGENTS.md) | Instrucciones para agentes de IA que instalen o modifiquen esto |
 
 ## Licencia
 
-GPL-3.0, igual que Caelestia. Origen de cada parte en [PROVENANCE.md](PROVENANCE.md).
+GPL-3.0, igual que Caelestia. El origen de cada parte está en [PROVENANCE.md](PROVENANCE.md). Gracias a la gente de
+[Caelestia KDE](https://github.com/caelestia-kde/caelestia), que hizo la base de todo esto.
