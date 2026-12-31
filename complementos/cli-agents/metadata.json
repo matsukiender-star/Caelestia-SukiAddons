@@ -1,0 +1,39 @@
+{
+  "id": "cli-agents",
+  "name": "CLI Agents",
+  "description": "Chat with opencode and Antigravity (agy) in the assistant, with the login and models of their own command lines. Both are read-only.",
+  "icon": "terminal",
+  "version": "0.1.0",
+  "type": "quickshell",
+  "category": "utilities",
+  "ui": "main.qml",
+  "author": {
+    "name": "Matsuki Ender",
+    "url": "https://github.com/matsukiender-star"
+  },
+  "license": "GPL-3.0-or-later",
+  "keywords": [
+    "ai",
+    "assistant",
+    "opencode",
+    "antigravity",
+    "agy"
+  ],
+  "capabilities": [
+    "process",
+    "files:read",
+    "network"
+  ],
+  "aiAgents": [
+    {
+      "id": "opencode",
+      "name": "opencode CLI",
+      "agent": "opencode"
+    },
+    {
+      "id": "antigravity",
+      "name": "Antigravity CLI",
+      "agent": "antigravity"
+    }
+  ]
+}
